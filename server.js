@@ -3,9 +3,10 @@ const app = express();
 app.use(express.json());
 
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY;
-const PRICE_KOBO = Number(process.env.GAME_PRICE_KOBO || 300000);
+const PRICE_KOBO = Number(process.env.GAME_PRICE_KOBO || 750000);
 const CURRENCY = process.env.GAME_CURRENCY || 'NGN';
 
+// 1. Start a new payment
 app.post('/api/initialize', async (req, res) => {
   try {
     const { email } = req.body;
@@ -18,7 +19,7 @@ app.post('/api/initialize', async (req, res) => {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        email,
+        email: email.trim().toLowerCase(),
         amount: PRICE_KOBO,
         currency: CURRENCY,
         metadata: {
@@ -39,6 +40,7 @@ app.post('/api/initialize', async (req, res) => {
   }
 });
 
+// 2. Verify a newly completed payment by reference
 app.get('/api/verify', async (req, res) => {
   try {
     const { reference } = req.query;
@@ -56,6 +58,40 @@ app.get('/api/verify', async (req, res) => {
     res.json({ paid: isPaid });
   } catch (err) {
     res.status(500).json({ paid: false, error: 'Server error verifying payment' });
+  }
+});
+
+// 3. Restore a previous one-time purchase by player email
+app.get('/api/restore', async (req, res) => {
+  try {
+    const email = (req.query.email || '').trim().toLowerCase();
+    if (!email) return res.status(400).json({ paid: false, error: 'Email is required' });
+
+    // Look up customer ID from email first
+    const custRes = await fetch(`https://paystack.co{encodeURIComponent(email)}`, {
+      headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` }
+    });
+    const custData = await custRes.json();
+
+    if (!custData.status || !custData.data || !custData.data.id) {
+      return res.json({ paid: false });
+    }
+
+    // Check if that customer has any successful payment of at least PRICE_KOBO
+    const txRes = await fetch(
+      `https://paystack.co{custData.data.id}&status=success&perPage=20`,
+      { headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` } }
+    );
+    const txData = await txRes.json();
+
+    const hasPaid =
+      txData.status === true &&
+      Array.isArray(txData.data) &&
+      txData.data.some((tx) => tx.status === 'success' && tx.amount >= PRICE_KOBO);
+
+    res.json({ paid: hasPaid });
+  } catch (err) {
+    res.status(500).json({ paid: false, error: 'Server error checking past purchase' });
   }
 });
 
