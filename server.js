@@ -12,7 +12,7 @@ app.post('/api/initialize', async (req, res) => {
     const { email } = req.body;
     if (!email) return res.status(400).json({ error: 'Email is required' });
 
-    const response = await fetch('https://paystack.co', {
+    const response = await fetch('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${PAYSTACK_SECRET}`,
@@ -46,7 +46,7 @@ app.get('/api/verify', async (req, res) => {
     const { reference } = req.query;
     if (!reference) return res.status(400).json({ paid: false, error: 'Missing reference' });
 
-    const response = await fetch(`https://paystack.co{encodeURIComponent(reference)}`, {
+    const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       headers: {
         Authorization: `Bearer ${PAYSTACK_SECRET}`
       }
@@ -67,8 +67,7 @@ app.get('/api/restore', async (req, res) => {
     const email = (req.query.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ paid: false, error: 'Email is required' });
 
-    // Look up customer ID from email first
-    const custRes = await fetch(`https://paystack.co{encodeURIComponent(email)}`, {
+    const custRes = await fetch(`https://api.paystack.co/customer/${encodeURIComponent(email)}`, {
       headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` }
     });
     const custData = await custRes.json();
@@ -77,9 +76,8 @@ app.get('/api/restore', async (req, res) => {
       return res.json({ paid: false });
     }
 
-    // Check if that customer has any successful payment of at least PRICE_KOBO
     const txRes = await fetch(
-      `https://paystack.co{custData.data.id}&status=success&perPage=20`,
+      `https://api.paystack.co/transaction?customer=${custData.data.id}&status=success&perPage=20`,
       { headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` } }
     );
     const txData = await txRes.json();
